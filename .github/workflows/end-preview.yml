@@ -1,0 +1,55 @@
+name: End the preview
+
+# Every day: once 1 February 2027 has come, take the page's files out and leave a short note in their place.
+# Before that day the job does nothing. A run started by hand with "rehearsal" ticked does the same steps now,
+# but pushes them to a branch named rehearsal, so the page itself is not touched.
+on:
+  schedule:
+    - cron: "23 4 * * *"
+  workflow_dispatch:
+    inputs:
+      rehearsal:
+        description: "Run the removal now, on a branch named rehearsal (the page is not touched)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  pages: write
+
+concurrency:
+  group: end-preview
+  cancel-in-progress: false
+
+jobs:
+  end:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - name: Take the page down once the end date has come
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REHEARSAL: ${{ inputs.rehearsal }}
+        run: |
+          END=2027-02-01
+          TODAY=$(date -u +%F)
+          if [ "$REHEARSAL" != "true" ] && [ "$TODAY" \< "$END" ]; then
+            echo "Not yet: today is $TODAY, the page's files go on $END."
+            exit 0
+          fi
+          if [ ! -f data.js ]; then
+            echo "Already taken down."
+            exit 0
+          fi
+          sh ended/take-down.sh
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "End the preview: the page's files are removed"
+          if [ "$REHEARSAL" = "true" ]; then
+            git push --force origin HEAD:refs/heads/rehearsal
+          else
+            git push
+            gh api -X POST "repos/${{ github.repository }}/pages/builds" --silent
+          fi
